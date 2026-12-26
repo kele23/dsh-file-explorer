@@ -190,6 +190,7 @@ test('the README explains behavior, limits, and install', () => {
   assert.match(readme, /running/iu);
   assert.match(readme, /Add workspace/u);
   assert.match(readme, /Expand project/u);
+  assert.match(readme, /Archive session/u);
   assert.match(readme, /github\.com\/kele23\/dsh-file-explorer/iu);
   assert.match(readme, /directory-browsing|directory picker/iu);
   assert.match(readme, /Install/u);

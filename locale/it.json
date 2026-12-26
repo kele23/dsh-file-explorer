@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Esplora file system",
-    "description": "Sostituisce la sezione Workspaces della barra laterale sinistra con un explorer di cartelle in stile VS Code. Le cartelle si espandono in tempo reale dal file system del computer, ogni cartella mostra le sessioni attive e archiviate separatamente con indicatori di esecuzione, età dell'ultimo uso, paginazione e fissaggio, le cartelle workspace offrono azioni per nuova sessione e registrazione workspace, le cartelle progetto ripiegano le sottocartelle, e le impostazioni controllano cartelle nascoste e cartella iniziale."
+    "description": "Sostituisce la sezione Workspaces della barra laterale sinistra con un explorer di cartelle in stile VS Code. Le cartelle si espandono in tempo reale dal file system del computer, ogni cartella mostra le sessioni attive e archiviate separatamente con indicatori di esecuzione, età dell'ultimo uso, paginazione, fissaggio e archiviazione, le cartelle workspace offrono azioni per nuova sessione e registrazione workspace, le cartelle progetto ripiegano le sottocartelle, e le impostazioni controllano cartelle nascoste e cartella iniziale."
   }
 }

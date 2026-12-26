@@ -99,6 +99,7 @@ test('apply replaces the Workspaces section with a priority shadowing explorer o
   assert.equal(typeof face.openSession, 'function');
   assert.equal(typeof face.createWorkspace, 'function');
   assert.equal(typeof face.startSession, 'function');
+  assert.equal(typeof face.archiveSession, 'function');
 
   const locale = fake.state.localeRegistrations.find(entry => entry.ns === 'fileSystemTree');
   assert.ok(locale, 'dictionary must be registered');
@@ -112,7 +113,8 @@ test('apply replaces the Workspaces section with a priority shadowing explorer o
     'sessionTimeMinutes', 'sessionTimeHours', 'sessionTimeDays', 'sessionTimeWeeks',
     'sessionTimeMonths', 'sessionTimeYears', 'lastUsed', 'pinSession', 'unpinSession',
     'showMore', 'showMoreLabel', 'workspace', 'newSession', 'newSessionIn', 'addWorkspace',
-    'addWorkspaceFor', 'workspaceCreateFailed', 'dismiss', 'expandProject']) {
+    'addWorkspaceFor', 'workspaceCreateFailed', 'dismiss', 'expandProject',
+    'archiveSession', 'archiveFailed']) {
     assert.ok(typeof locale.dicts.en[key] === 'string' && locale.dicts.en[key].length > 0, `missing en.${key}`);
     assert.ok(typeof locale.dicts.it[key] === 'string' && locale.dicts.it[key].length > 0, `missing it.${key}`);
   }
@@ -419,6 +421,56 @@ test('a failed workspace registration shows a dismissible error notice', async (
   assert.match(screen.getByRole('alert').textContent, /permission denied/u);
   const after = within(rowElement(container, 'Desktop')).getByRole('button', { name: 'Add Desktop as a workspace' });
   assert.equal(after.disabled, false, 'the button recovers after a failure');
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  assert.equal(screen.queryByRole('alert'), null);
+  fake.dispose();
+});
+
+test('active sessions can be archived from their row', async () => {
+  const reader = createFakeDirectoryReader(standardTables());
+  const fake = install(reader.listDirectory);
+  const sessions = [
+    session('s1', `${HOME}/Projects`, 'Build plan', { updatedAt: Date.now() }),
+    session('s2', `${HOME}/Projects`, 'Old plan', { updatedAt: Date.now() - 1000 }),
+  ];
+  const { container } = renderExplorer(fake, { sessions, archivedSessionIds: ['s2'] });
+  await waitForRow(container, 'Projects');
+  fireEvent.click(treeRow(container, 'Projects'));
+  await waitForRow(container, 'Build plan');
+  const archiveButton = within(treeRow(container, 'Build plan')).getByRole('button', { name: 'Archive session' });
+  fireEvent.click(archiveButton);
+  await waitFor(() => assert.deepEqual(fake.state.archiveCalls, ['s1']));
+  assert.deepEqual(fake.state.sessionCalls, [], 'archiving does not open the session');
+  assert.equal(treeRow(container, 'Projects').getAttribute('aria-expanded'), 'true');
+  fireEvent.click(screen.getByRole('treeitem', { name: 'Archived (1)' }));
+  await waitForRow(container, 'Old plan');
+  assert.equal(within(treeRow(container, 'Old plan')).queryByRole('button', { name: 'Archive session' }), null,
+    'already archived sessions have no archive button');
+  fake.dispose();
+});
+
+test('a failed archive shows a dismissible error notice', async () => {
+  const gate = deferred();
+  const reader = createFakeDirectoryReader(standardTables());
+  const fake = install(reader.listDirectory, { archiveSession: () => gate.promise });
+  const sessions = [session('s1', `${HOME}/Projects`, 'Running plan', { running: true, updatedAt: Date.now() })];
+  const { container } = renderExplorer(fake, { sessions });
+  await waitForRow(container, 'Projects');
+  fireEvent.click(treeRow(container, 'Projects'));
+  await waitForRow(container, 'Running plan');
+  const archiveButton = within(treeRow(container, 'Running plan')).getByRole('button', { name: 'Archive session' });
+  fireEvent.click(archiveButton);
+  assert.deepEqual(fake.state.archiveCalls, ['s1']);
+  await waitFor(() => {
+    const busy = within(treeRow(container, 'Running plan')).getByRole('button', { name: 'Archive session' });
+    assert.equal(busy.disabled, true);
+    assert.ok(busy.querySelector('.dsh-fs-spinner'));
+  });
+  gate.reject(new Error('session is running'));
+  await waitFor(() => assert.match(screen.getByRole('alert').textContent, /Could not archive Running plan\./u));
+  assert.match(screen.getByRole('alert').textContent, /session is running/u);
+  const after = within(treeRow(container, 'Running plan')).getByRole('button', { name: 'Archive session' });
+  assert.equal(after.disabled, false, 'the archive button recovers after a failure');
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
   assert.equal(screen.queryByRole('alert'), null);
   fake.dispose();

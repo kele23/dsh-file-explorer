@@ -88,6 +88,8 @@ window.__ModuleLoader__.load({
       workspaceCreateFailed: 'Could not add {name} as a workspace.',
       dismiss: 'Dismiss',
       expandProject: 'Expand project ({n})',
+      archiveSession: 'Archive session',
+      archiveFailed: 'Could not archive {name}.',
     };
 
     const it = {
@@ -136,6 +138,8 @@ window.__ModuleLoader__.load({
       workspaceCreateFailed: 'Impossibile aggiungere {name} come workspace.',
       dismiss: 'Chiudi',
       expandProject: 'Espandi progetto ({n})',
+      archiveSession: 'Archivia sessione',
+      archiveFailed: 'Impossibile archiviare {name}.',
     };
 
     const dictionaries = {
@@ -426,7 +430,8 @@ window.__ModuleLoader__.load({
   margin-left: 2px;
 }
 
-.dsh-fs-pinButton {
+.dsh-fs-pinButton,
+.dsh-fs-archiveButton {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -444,7 +449,10 @@ window.__ModuleLoader__.load({
 
 .dsh-fs-pinButton[data-pinned='true'],
 .dsh-fs-sessionRow:hover .dsh-fs-pinButton,
-.dsh-fs-sessionRow:focus-within .dsh-fs-pinButton {
+.dsh-fs-sessionRow:focus-within .dsh-fs-pinButton,
+.dsh-fs-sessionRow:hover .dsh-fs-archiveButton,
+.dsh-fs-sessionRow:focus-within .dsh-fs-archiveButton,
+.dsh-fs-archiveButton[data-busy='true'] {
   opacity: 1;
 }
 
@@ -453,19 +461,22 @@ window.__ModuleLoader__.load({
 }
 
 @media (hover: none) {
-  .dsh-fs-pinButton {
+  .dsh-fs-pinButton,
+  .dsh-fs-archiveButton {
     opacity: 1;
   }
 }
 
 @media (hover: hover) {
-  .dsh-fs-pinButton:hover {
+  .dsh-fs-pinButton:hover,
+  .dsh-fs-archiveButton:hover:not(:disabled) {
     background: var(--dsw-alias-bg-layer-2);
     color: var(--dsw-alias-label-primary);
   }
 }
 
 .dsh-fs-pinButton:focus-visible,
+.dsh-fs-archiveButton:focus-visible,
 .dsh-fs-moreButton:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
@@ -1265,6 +1276,7 @@ window.__ModuleLoader__.load({
       const openSession = typeof props.openSession === 'function' ? props.openSession : null;
       const createWorkspace = typeof props.createWorkspace === 'function' ? props.createWorkspace : null;
       const startSessionInWorkspace = typeof props.startSession === 'function' ? props.startSession : null;
+      const archiveSession = typeof props.archiveSession === 'function' ? props.archiveSession : null;
       const wide = props.wide !== false;
 
       const useSessionsHook = typeof props.useSessions === 'function'
@@ -1363,7 +1375,8 @@ window.__ModuleLoader__.load({
       const [sessionLimits, setSessionLimits] = useState({});
       const [openProjects, setOpenProjects] = useState({});
       const [workspaceBusy, setWorkspaceBusy] = useState({});
-      const [workspaceError, setWorkspaceError] = useState(null);
+      const [archivingIds, setArchivingIds] = useState({});
+      const [notice, setNotice] = useState(null);
       const [now, setNow] = useState(() => Date.now());
       const initialRootPath = settings.rootPath.trim() === '' ? undefined : settings.rootPath.trim();
       const [model, setModel] = useState(() => emptyModel('loading'));
@@ -1667,16 +1680,40 @@ window.__ModuleLoader__.load({
       const addWorkspaceFor = async (folderKey, path, name) => {
         if (typeof createWorkspace !== 'function') return;
         setWorkspaceBusy((state) => ({ ...state, [folderKey]: true }));
-        setWorkspaceError(null);
+        setNotice(null);
         try {
           await createWorkspace(path);
         } catch (error) {
-          setWorkspaceError({ folderKey, name, message: errorMessageOf(error) });
+          setNotice({
+            text: t('workspaceCreateFailed').replace('{name}', name),
+            detail: errorMessageOf(error),
+          });
         } finally {
           setWorkspaceBusy((state) => {
             if (state[folderKey] !== true) return state;
             const next = { ...state };
             delete next[folderKey];
+            return next;
+          });
+        }
+      };
+
+      const archiveSessionRow = async (sessionId, title) => {
+        if (typeof archiveSession !== 'function') return;
+        setArchivingIds((state) => ({ ...state, [sessionId]: true }));
+        setNotice(null);
+        try {
+          await archiveSession(sessionId);
+        } catch (error) {
+          setNotice({
+            text: t('archiveFailed').replace('{name}', title),
+            detail: errorMessageOf(error),
+          });
+        } finally {
+          setArchivingIds((state) => {
+            if (state[sessionId] !== true) return state;
+            const next = { ...state };
+            delete next[sessionId];
             return next;
           });
         }
@@ -1774,6 +1811,7 @@ window.__ModuleLoader__.load({
         const timeLabel = running ? t('running') : relative;
         const statusTitle = running ? t('running') : t('lastUsed').replace('{when}', relative);
         const dateTitle = stamp === null ? '' : new Date(stamp).toLocaleString();
+        const archiving = archivingIds[session.id] === true;
         return h('li', {
           key: sessionKey,
           role: 'treeitem',
@@ -1816,6 +1854,23 @@ window.__ModuleLoader__.load({
                 'data-running': running ? 'true' : undefined,
                 title: dateTitle === '' ? statusTitle : statusTitle + ' · ' + dateTitle,
               }, timeLabel)
+              : null,
+            archived !== true
+              ? h('button', {
+                type: 'button',
+                className: 'dsh-fs-archiveButton',
+                'data-busy': archiving ? 'true' : undefined,
+                'aria-label': t('archiveSession'),
+                'aria-busy': archiving ? true : undefined,
+                title: t('archiveSession'),
+                disabled: archiving || typeof archiveSession !== 'function',
+                onClick: (event) => {
+                  event.stopPropagation();
+                  void archiveSessionRow(session.id, title);
+                },
+              }, archiving
+                ? h('span', { className: 'dsh-fs-spinner', 'aria-hidden': true })
+                : h(ArchiveIcon))
               : null,
             archived !== true
               ? h('button', {
@@ -2226,18 +2281,18 @@ window.__ModuleLoader__.load({
             ),
           )
           : null,
-        workspaceError !== null
+        notice !== null
           ? h('div', { className: 'dsh-fs-notice', role: 'alert' },
             h('span', { className: 'dsh-fs-noticeText' },
-              t('workspaceCreateFailed').replace('{name}', workspaceError.name),
-              workspaceError.message === '' ? null : ' ' + workspaceError.message,
+              notice.text,
+              notice.detail === '' ? null : ' ' + notice.detail,
             ),
             h('button', {
               type: 'button',
               className: 'dsh-fs-noticeClose',
               'aria-label': t('dismiss'),
               title: t('dismiss'),
-              onClick: () => { setWorkspaceError(null); },
+              onClick: () => { setNotice(null); },
             }, '×'),
           )
           : null,
@@ -2260,7 +2315,8 @@ window.__ModuleLoader__.load({
       const openSession = (sessionId) => ctx.uiWorkspace.openSession(sessionId);
       const createWorkspace = (path) => ctx.workspaces.create({ path });
       const startSession = (workspaceId) => ctx.uiWorkspace.startSession(workspaceId);
-      const injected = { listDirectory, openSession, createWorkspace, startSession };
+      const archiveSession = (sessionId) => ctx.uiWorkspace.archiveSession(sessionId);
+      const injected = { listDirectory, openSession, createWorkspace, startSession, archiveSession };
       ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
         name: 'sidebar.workspaces',
         priority: -1,

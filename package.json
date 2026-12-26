@@ -1,7 +1,7 @@
 {
   "name": "@dsh-local/view-9d44fb4d-1d4a-493c-808e-1573ee5ad9c3",
-  "version": "1.3.0",
-  "description": "Replaces the Workspaces section in the DSH Web sidebar with a VS Code-like file system explorer, sessions per folder (active and archived separately, sorted by last use, pinned, paged, with running markers), workspace creation and new-session actions, project folder folding, and settings for hidden folders and the starting folder.",
+  "version": "1.4.0",
+  "description": "Replaces the Workspaces section in the DSH Web sidebar with a VS Code-like file system explorer, sessions per folder (active and archived separately, sorted by last use, pinned, paged, archivable, with running markers), workspace creation and new-session actions, project folder folding, and settings for hidden folders and the starting folder.",
   "keywords": [
     "dsh",
     "dsh-plugin",

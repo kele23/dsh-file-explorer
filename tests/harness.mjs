@@ -128,7 +128,7 @@ export async function loadClient() {
  * calls the effect disposers on `dispose`, like the Cordis plugin lifetime.
  */
 export function createFakeContext({
-  listDirectory, openSession, createWorkspace, startSession, activePanelId = null,
+  listDirectory, openSession, createWorkspace, startSession, archiveSession, activePanelId = null,
 } = {}) {
   const state = {
     localeRegistrations: [],
@@ -138,6 +138,7 @@ export function createFakeContext({
     sessionCalls: [],
     workspaceCalls: [],
     startSessionCalls: [],
+    archiveCalls: [],
     activePanelId,
   };
   const disposers = [];
@@ -157,6 +158,9 @@ export function createFakeContext({
       title: input.path,
       sessionIds: [],
     });
+  const archiveSessionHandler = typeof archiveSession === 'function'
+    ? archiveSession
+    : async () => {};
   const ctx = {
     effect(callback, label) {
       const result = callback();
@@ -202,6 +206,10 @@ export function createFakeContext({
       startSession(workspaceId, options) {
         state.startSessionCalls.push(workspaceId);
         if (typeof startSession === 'function') startSession(workspaceId, options);
+      },
+      async archiveSession(sessionId, options) {
+        state.archiveCalls.push(sessionId);
+        await archiveSessionHandler(sessionId, options);
       },
     },
     workspaces: {
