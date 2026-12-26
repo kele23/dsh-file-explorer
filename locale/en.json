@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "File system explorer",
-    "description": "Replaces the Workspaces section in the left sidebar with a VS Code-like folder explorer. Folders expand live from the host file system, each folder shows its active and archived sessions separately with running markers, last-use ages, paging, pinning, and archiving, workspace folders offer new-session and workspace-registration actions, project folders fold their subfolders, and settings control hidden folders and the starting folder."
+    "description": "Replaces the Workspaces section in the left sidebar with a VS Code-like folder explorer. Folders expand live from the host file system, each folder shows its active and archived sessions separately with running markers, last-use ages, paging, pinning, and archiving, workspace folders offer new-session and workspace-registration actions, project folders fold their subfolders, and profile-persisted settings control hidden folders and the starting folder."
   }
 }

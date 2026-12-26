@@ -124,11 +124,64 @@ export async function loadClient() {
 }
 
 /**
+ * A Host settings form stand-in. It keeps the current values, notifies
+ * subscribers after each accepted write, and records every write operation.
+ */
+export function createFakeConfigForm(initialValue = {}) {
+  let snapshot = {
+    status: 'ready',
+    value: { ...initialValue },
+    base: { ...initialValue },
+    user: { ...initialValue },
+    revision: 1,
+    writable: true,
+  };
+  const listeners = new Set();
+  const writes = [];
+  const replace = (next) => {
+    snapshot = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const form = {
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    async set(field, value) {
+      writes.push({ op: 'set', field, value });
+      const user = { ...(snapshot.user !== null && typeof snapshot.user === 'object' ? snapshot.user : {}) };
+      user[field] = value;
+      replace({ ...snapshot, value: { ...snapshot.value, [field]: value }, user, revision: snapshot.revision + 1 });
+      return true;
+    },
+    async unset(field) {
+      writes.push({ op: 'unset', field });
+      const value = { ...snapshot.value };
+      const user = { ...(snapshot.user !== null && typeof snapshot.user === 'object' ? snapshot.user : {}) };
+      delete value[field];
+      delete user[field];
+      replace({ ...snapshot, value, user, revision: snapshot.revision + 1 });
+      return true;
+    },
+    async mutate(ops) {
+      for (const op of ops) {
+        if (op.op === 'set') await form.set(op.field, op.value);
+        else if (op.op === 'unset') await form.unset(op.field);
+      }
+      return true;
+    },
+  };
+  return { form, writes, getSnapshot: () => snapshot };
+}
+
+/**
  * Create a fake Client context that records slot and locale registrations and
  * calls the effect disposers on `dispose`, like the Cordis plugin lifetime.
  */
 export function createFakeContext({
-  listDirectory, openSession, createWorkspace, startSession, archiveSession, activePanelId = null,
+  listDirectory, openSession, createWorkspace, startSession, archiveSession, configForm,
+  activePanelId = null,
 } = {}) {
   const state = {
     localeRegistrations: [],
@@ -139,8 +192,11 @@ export function createFakeContext({
     workspaceCalls: [],
     startSessionCalls: [],
     archiveCalls: [],
+    configFormNamespaces: [],
     activePanelId,
   };
+  const form = configForm ?? createFakeConfigForm();
+  state.configForm = form;
   const disposers = [];
   let disposed = false;
   const layout = {
@@ -218,11 +274,18 @@ export function createFakeContext({
         return await createWorkspaceHandler(input);
       },
     },
+    configForms: {
+      get(entryId) {
+        state.configFormNamespaces.push(entryId);
+        return form.form;
+      },
+    },
     layout,
     get(name) {
       if (name === 'layout') return layout;
       if (name === 'uiWorkspace') return ctx.uiWorkspace;
       if (name === 'workspaces') return ctx.workspaces;
+      if (name === 'configForms') return ctx.configForms;
       return undefined;
     },
   };
