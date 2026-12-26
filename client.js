@@ -26,8 +26,8 @@ window.__ModuleLoader__.load({
     const ARCHIVED_KEY_PREFIX = 'dsh-fs-archived:';
     /** Prefix for each project folder's expand-subfolders row. */
     const PROJECT_KEY_PREFIX = 'dsh-fs-project:';
-    /** Browser-local key for the explorer settings. */
-    const SETTINGS_KEY = 'dsh.fileSystemExplorer.settings.v1';
+    /** Profile entry id that owns the persisted explorer settings. */
+    const SETTINGS_NAMESPACE = '@dsh-local/view-9d44fb4d-1d4a-493c-808e-1573ee5ad9c3:file-system-tree';
     /** Browser-local key for the pinned session ids. */
     const PINNED_KEY = 'dsh.fileSystemExplorer.pinned.v1';
     /** Sessions shown per folder before the load-more button appears. */
@@ -90,6 +90,7 @@ window.__ModuleLoader__.load({
       expandProject: 'Expand project ({n})',
       archiveSession: 'Archive session',
       archiveFailed: 'Could not archive {name}.',
+      settingsSaveFailed: 'Could not save the explorer settings.',
     };
 
     const it = {
@@ -140,6 +141,7 @@ window.__ModuleLoader__.load({
       expandProject: 'Espandi progetto ({n})',
       archiveSession: 'Archivia sessione',
       archiveFailed: 'Impossibile archiviare {name}.',
+      settingsSaveFailed: 'Impossibile salvare le impostazioni explorer.',
     };
 
     const dictionaries = {
@@ -791,33 +793,13 @@ window.__ModuleLoader__.load({
       event.stopPropagation();
     }
 
-    function readSettings() {
-      try {
-        if (typeof localStorage === 'undefined') return { ...DEFAULT_SETTINGS };
-        const raw = localStorage.getItem(SETTINGS_KEY);
-        if (raw === null || raw === '') return { ...DEFAULT_SETTINGS };
-        const parsed = JSON.parse(raw);
-        return {
-          showHidden: parsed !== null && typeof parsed === 'object' && parsed.showHidden === true,
-          rootPath: parsed !== null && typeof parsed === 'object' && typeof parsed.rootPath === 'string'
-            ? parsed.rootPath
-            : '',
-        };
-      } catch (error) {
-        return { ...DEFAULT_SETTINGS };
-      }
-    }
-
-    function writeSettings(settings) {
-      try {
-        if (typeof localStorage === 'undefined') return;
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify({
-          showHidden: settings.showHidden === true,
-          rootPath: typeof settings.rootPath === 'string' ? settings.rootPath : '',
-        }));
-      } catch (error) {
-        // A browser that refuses local storage still gets the in-memory settings.
-      }
+    /** Normalize the explorer settings section read from the Host config form. */
+    function settingsFromValue(value) {
+      if (value === null || value === undefined || typeof value !== 'object') return { ...DEFAULT_SETTINGS };
+      return {
+        showHidden: value.showHidden === true,
+        rootPath: typeof value.rootPath === 'string' ? value.rootPath : '',
+      };
     }
 
     function readPinned() {
@@ -1277,7 +1259,19 @@ window.__ModuleLoader__.load({
       const createWorkspace = typeof props.createWorkspace === 'function' ? props.createWorkspace : null;
       const startSessionInWorkspace = typeof props.startSession === 'function' ? props.startSession : null;
       const archiveSession = typeof props.archiveSession === 'function' ? props.archiveSession : null;
+      const settingsForm = props.settingsForm !== null && typeof props.settingsForm === 'object'
+        && typeof props.settingsForm.getSnapshot === 'function'
+        ? props.settingsForm
+        : null;
       const wide = props.wide !== false;
+
+      const initialFormSnapshot = settingsForm === null ? null : settingsForm.getSnapshot();
+      const initialSettingsReady = initialFormSnapshot === null || initialFormSnapshot.status !== 'loading';
+      const initialSettings = initialFormSnapshot !== null && initialFormSnapshot.status === 'ready'
+        ? settingsFromValue(initialFormSnapshot.value)
+        : { ...DEFAULT_SETTINGS };
+      const initialSettingsWritable = initialFormSnapshot !== null
+        && initialFormSnapshot.status === 'ready' && initialFormSnapshot.writable !== false;
 
       const useSessionsHook = typeof props.useSessions === 'function'
         ? props.useSessions
@@ -1366,9 +1360,11 @@ window.__ModuleLoader__.load({
         ? sectionScroller.bindScrollerRef
         : undefined;
 
-      const [settings, setSettings] = useState(readSettings);
+      const [settings, setSettings] = useState(initialSettings);
+      const [settingsReady, setSettingsReady] = useState(initialSettingsReady);
+      const [settingsWritable, setSettingsWritable] = useState(initialSettingsWritable);
       const [settingsOpen, setSettingsOpen] = useState(false);
-      const [rootDraft, setRootDraft] = useState(settings.rootPath);
+      const [rootDraft, setRootDraft] = useState(initialSettings.rootPath);
       const [openArchived, setOpenArchived] = useState({});
       const [pinnedIds, setPinnedIds] = useState(readPinned);
       const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
@@ -1378,16 +1374,16 @@ window.__ModuleLoader__.load({
       const [archivingIds, setArchivingIds] = useState({});
       const [notice, setNotice] = useState(null);
       const [now, setNow] = useState(() => Date.now());
-      const initialRootPath = settings.rootPath.trim() === '' ? undefined : settings.rootPath.trim();
       const [model, setModel] = useState(() => emptyModel('loading'));
       const modelRef = useRef(model);
       modelRef.current = model;
       const [focusedKey, setFocusedKey] = useState(null);
-      const [rootRequest, setRootRequest] = useState(() => ({ path: initialRootPath, seq: 0 }));
+      const [rootRequest, setRootRequest] = useState(null);
       const controllersRef = useRef(new Map());
       const tokensRef = useRef(new Map());
       const rowRefs = useRef(new Map());
-      const lastRequestedPathRef = useRef(initialRootPath);
+      const lastRequestedPathRef = useRef(undefined);
+      const rootInitializedRef = useRef(false);
       const settingsButtonRef = useRef(null);
       const settingsPanelRef = useRef(null);
       const focusAfterPinRef = useRef(null);
@@ -1406,6 +1402,10 @@ window.__ModuleLoader__.load({
         return undefined;
       }, [settingsOpen]);
 
+      useEffect(() => {
+        if (settingsOpen) setRootDraft(settings.rootPath);
+      }, [settingsOpen, settings.rootPath]);
+
       const abortTree = useCallback((root) => {
         for (const [key, controller] of controllersRef.current) {
           if (!isUnder(key, root)) continue;
@@ -1419,7 +1419,37 @@ window.__ModuleLoader__.load({
       useEffect(() => () => { abortAll(); }, [abortAll]);
 
       useEffect(() => {
-        if (!wide) return undefined;
+        if (settingsForm === null) {
+          setSettingsWritable(false);
+          setSettingsReady(true);
+          return undefined;
+        }
+        const sync = () => {
+          const snapshot = settingsForm.getSnapshot();
+          if (snapshot.status === 'ready') {
+            setSettings(settingsFromValue(snapshot.value));
+            setSettingsWritable(snapshot.writable !== false);
+            setSettingsReady(true);
+          } else if (snapshot.status === 'unavailable') {
+            setSettingsWritable(false);
+            setSettingsReady(true);
+          }
+        };
+        sync();
+        const unsubscribe = settingsForm.subscribe(sync);
+        return typeof unsubscribe === 'function' ? unsubscribe : undefined;
+      }, [settingsForm]);
+
+      useEffect(() => {
+        if (!settingsReady || rootInitializedRef.current) return;
+        rootInitializedRef.current = true;
+        const rootPath = settings.rootPath.trim() === '' ? undefined : settings.rootPath.trim();
+        lastRequestedPathRef.current = rootPath;
+        setRootRequest({ path: rootPath, seq: 0 });
+      }, [settingsReady, settings.rootPath]);
+
+      useEffect(() => {
+        if (!wide || rootRequest === null) return undefined;
         let disposed = false;
         const controller = new AbortController();
         setModel(emptyModel('loading'));
@@ -1451,7 +1481,7 @@ window.__ModuleLoader__.load({
         setOpenArchived({});
         setSessionLimits({});
         setOpenProjects({});
-        setRootRequest(previous => ({ path, seq: previous.seq + 1 }));
+        setRootRequest(previous => ({ path, seq: (previous === null ? 0 : previous.seq) + 1 }));
       }, [abortAll]);
       const retryInitial = useCallback(() => {
         navigateTo(lastRequestedPathRef.current);
@@ -1633,10 +1663,34 @@ window.__ModuleLoader__.load({
         });
       };
 
+      const persistSetting = (field, value) => {
+        if (settingsForm === null || typeof settingsForm.set !== 'function') {
+          setNotice({ text: t('settingsSaveFailed'), detail: '' });
+          return;
+        }
+        let pending;
+        try {
+          pending = settingsForm.set(field, value);
+        } catch (error) {
+          setNotice({ text: t('settingsSaveFailed'), detail: errorMessageOf(error) });
+          return;
+        }
+        Promise.resolve(pending).then((accepted) => {
+          if (accepted !== false) return;
+          setNotice({ text: t('settingsSaveFailed'), detail: '' });
+          const snapshot = settingsForm.getSnapshot();
+          if (snapshot.status === 'ready') setSettings(settingsFromValue(snapshot.value));
+        }).catch((error) => {
+          setNotice({ text: t('settingsSaveFailed'), detail: errorMessageOf(error) });
+          const snapshot = settingsForm.getSnapshot();
+          if (snapshot.status === 'ready') setSettings(settingsFromValue(snapshot.value));
+        });
+      };
+
       const toggleShowHidden = (event) => {
-        const next = { showHidden: event.target.checked === true, rootPath: settings.rootPath };
-        setSettings(next);
-        writeSettings(next);
+        const showHidden = event.target.checked === true;
+        setSettings(state => ({ ...state, showHidden }));
+        persistSetting('showHidden', showHidden);
       };
 
       const focusSettingsButton = () => {
@@ -1645,11 +1699,11 @@ window.__ModuleLoader__.load({
       };
 
       const applySettings = () => {
+        if (!settingsReady || !settingsWritable) return;
         const rootPath = rootDraft.trim();
         const rootChanged = normalizePath(rootPath) !== normalizePath(settings.rootPath);
-        const next = { showHidden: settings.showHidden, rootPath };
-        setSettings(next);
-        writeSettings(next);
+        setSettings(state => ({ ...state, rootPath }));
+        persistSetting('rootPath', rootPath);
         setSettingsOpen(false);
         focusSettingsButton();
         if (rootChanged) navigateTo(rootPath === '' ? undefined : rootPath);
@@ -2248,6 +2302,7 @@ window.__ModuleLoader__.load({
               h('input', {
                 type: 'checkbox',
                 checked: settings.showHidden === true,
+                disabled: !settingsReady || !settingsWritable,
                 onChange: toggleShowHidden,
               }),
               h('span', null, t('showHidden')),
@@ -2261,6 +2316,7 @@ window.__ModuleLoader__.load({
                 placeholder: t('home'),
                 spellCheck: false,
                 autoComplete: 'off',
+                disabled: !settingsReady || !settingsWritable,
                 onChange: (event) => { setRootDraft(event.target.value); },
                 onKeyDown: (event) => {
                   if (event.key === 'Enter') {
@@ -2277,7 +2333,12 @@ window.__ModuleLoader__.load({
             ),
             h('p', { className: 'dsh-fs-hint' }, t('rootHint')),
             h('div', { className: 'dsh-fs-settingsActions' },
-              h('button', { type: 'button', className: 'dsh-fs-button', onClick: applySettings }, t('apply')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-fs-button',
+                disabled: !settingsReady || !settingsWritable,
+                onClick: applySettings,
+              }, t('apply')),
             ),
           )
           : null,
@@ -2316,7 +2377,10 @@ window.__ModuleLoader__.load({
       const createWorkspace = (path) => ctx.workspaces.create({ path });
       const startSession = (workspaceId) => ctx.uiWorkspace.startSession(workspaceId);
       const archiveSession = (sessionId) => ctx.uiWorkspace.archiveSession(sessionId);
-      const injected = { listDirectory, openSession, createWorkspace, startSession, archiveSession };
+      const settingsForm = ctx.configForms.get(SETTINGS_NAMESPACE);
+      const injected = {
+        listDirectory, openSession, createWorkspace, startSession, archiveSession, settingsForm,
+      };
       ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
         name: 'sidebar.workspaces',
         priority: -1,
@@ -2326,7 +2390,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'uiWorkspace', 'workspaces'],
+      inject: ['slots', 'locale', 'uiWorkspace', 'workspaces', 'configForms'],
       apply,
     };
   },

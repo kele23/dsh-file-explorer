@@ -29,6 +29,7 @@ test('manifest carries the reserved name, version, module type, and bundle patch
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-sidebar'));
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-workspace'));
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-api-workspace-controller'));
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'));
   assert.equal(typeof manifest.description, 'string');
   assert.ok(manifest.description.length > 20);
 });
@@ -167,9 +168,39 @@ test('the page CSS uses theme tokens for every color', () => {
   assert.match(css, /var\(--dsw-alias-label-tertiary\)/u);
 });
 
-test('the Host half exports the inert apply function', async () => {
+test('the Host half declares the persisted explorer settings schema', async () => {
   const host = await import(`${pathToFileURL(path.join(dir, 'index.js')).href}?run=${Date.now()}`);
   assert.equal(typeof host.apply, 'function');
+  assert.ok(host.Config !== undefined, 'the Host config schema must be exported');
+});
+
+test('the Host half opts out of automatic settings presentation', async () => {
+  const host = await import(`${pathToFileURL(path.join(dir, 'index.js')).href}?apply=${Date.now()}`);
+  const fiber = { id: 'explorer-fiber' };
+  let configured;
+  let effectDisposer;
+  const ctx = {
+    fiber,
+    inject(names, callback) {
+      assert.deepEqual(names, ['settings']);
+      callback({
+        effect(fn) {
+          effectDisposer = fn();
+          return effectDisposer;
+        },
+        settings: {
+          configure(policy, owner) {
+            configured = { policy, owner };
+            return () => {};
+          },
+        },
+      });
+    },
+  };
+  host.apply(ctx);
+  assert.deepEqual(configured?.policy, { auto: false });
+  assert.equal(configured?.owner, fiber);
+  assert.equal(typeof effectDisposer, 'function', 'the policy must be disposed with the Host plugin');
 });
 
 function requireOnly(specifiers) {
@@ -191,6 +222,8 @@ test('the README explains behavior, limits, and install', () => {
   assert.match(readme, /Add workspace/u);
   assert.match(readme, /Expand project/u);
   assert.match(readme, /Archive session/u);
+  assert.match(readme, /profile configuration/iu);
+  assert.match(readme, /server restart/iu);
   assert.match(readme, /github\.com\/kele23\/dsh-file-explorer/iu);
   assert.match(readme, /directory-browsing|directory picker/iu);
   assert.match(readme, /Install/u);

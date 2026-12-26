@@ -1,10 +1,27 @@
 /**
  * Host half of the file system explorer bundle.
  *
- * The plugin's interface lives in the Client half (./client.js): the explorer
- * occupant that replaces the Workspaces section in the left sidebar. Folder
- * levels are read from the Host through the existing directory-browsing Remote
- * exposed by the workspace UI service, and sessions open through the same
- * service, so this half registers nothing of its own and keeps no state.
+ * Declares the persisted explorer preferences so the Web client can read and
+ * write them through the Host settings form, and opts out of the automatic
+ * settings page because the explorer renders its own compact panel. The
+ * explorer interface itself lives in the Client half (./client.js).
  */
-export function apply() {}
+import Schema from '@deepseek-ai/schemastery'
+
+/** Runtime explorer preferences persisted in the profile configuration. */
+export const Config = Schema.object({
+  /** Whether hidden folders and projects are listed. */
+  showHidden: Schema.boolean().default(false).volatile(),
+  /** Absolute starting folder; an empty string starts at the Host home. */
+  rootPath: Schema.string().default('').volatile(),
+})
+
+/**
+ * Register the settings presentation policy while the Host serves settings.
+ * @param ctx - Host plugin context.
+ */
+export function apply(ctx) {
+  ctx.inject(['settings'], (child) => {
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
+  })
+}

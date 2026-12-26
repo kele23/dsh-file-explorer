@@ -19,6 +19,7 @@ const { React, rtl, dom } = client;
 const { render, fireEvent, screen, waitFor, cleanup, within, act } = rtl;
 
 const RESERVED_NAME = '@dsh-local/view-9d44fb4d-1d4a-493c-808e-1573ee5ad9c3';
+const SETTINGS_NAMESPACE = `${RESERVED_NAME}:file-system-tree`;
 
 afterEach(() => {
   cleanup();
@@ -86,6 +87,7 @@ test('apply replaces the Workspaces section with a priority shadowing explorer o
   assert.ok(client.plugin.inject.includes('locale'));
   assert.ok(client.plugin.inject.includes('uiWorkspace'));
   assert.ok(client.plugin.inject.includes('workspaces'));
+  assert.ok(client.plugin.inject.includes('configForms'));
   assert.equal(typeof client.plugin.apply, 'function');
 
   const fake = install(async () => { throw new Error('not used'); });
@@ -100,6 +102,8 @@ test('apply replaces the Workspaces section with a priority shadowing explorer o
   assert.equal(typeof face.createWorkspace, 'function');
   assert.equal(typeof face.startSession, 'function');
   assert.equal(typeof face.archiveSession, 'function');
+  assert.equal(typeof face.settingsForm.getSnapshot, 'function');
+  assert.deepEqual(fake.state.configFormNamespaces, [SETTINGS_NAMESPACE]);
 
   const locale = fake.state.localeRegistrations.find(entry => entry.ns === 'fileSystemTree');
   assert.ok(locale, 'dictionary must be registered');
@@ -114,7 +118,7 @@ test('apply replaces the Workspaces section with a priority shadowing explorer o
     'sessionTimeMonths', 'sessionTimeYears', 'lastUsed', 'pinSession', 'unpinSession',
     'showMore', 'showMoreLabel', 'workspace', 'newSession', 'newSessionIn', 'addWorkspace',
     'addWorkspaceFor', 'workspaceCreateFailed', 'dismiss', 'expandProject',
-    'archiveSession', 'archiveFailed']) {
+    'archiveSession', 'archiveFailed', 'settingsSaveFailed']) {
     assert.ok(typeof locale.dicts.en[key] === 'string' && locale.dicts.en[key].length > 0, `missing en.${key}`);
     assert.ok(typeof locale.dicts.it[key] === 'string' && locale.dicts.it[key].length > 0, `missing it.${key}`);
   }
@@ -506,6 +510,23 @@ test('git project folders hide subfolders behind an expand-project control and r
   fake.dispose();
 });
 
+test('a rejected settings write shows a notice and restores the saved value', async () => {
+  const reader = createFakeDirectoryReader(standardTables());
+  const fake = install(reader.listDirectory);
+  fake.state.configForm.form.set = async () => false;
+  const { container } = renderExplorer(fake);
+  await waitForRow(container, 'Desktop');
+  fireEvent.click(screen.getByRole('button', { name: 'Explorer settings' }));
+  let checkbox = screen.getByRole('checkbox', { name: 'Show hidden folders' });
+  fireEvent.click(checkbox);
+  await waitFor(() => assert.match(screen.getByRole('alert').textContent, /Could not save the explorer settings\./u));
+  checkbox = screen.getByRole('checkbox', { name: 'Show hidden folders' });
+  assert.equal(checkbox.checked, false, 'the rejected value is rolled back to the saved setting');
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  assert.equal(screen.queryByRole('alert'), null);
+  fake.dispose();
+});
+
 test('hidden folders stay hidden until enabled, and the setting persists', async () => {
   const tables = standardTables({ homeChildren: [folder(HOME, '.config', true), 'Visible'] });
   const reader = createFakeDirectoryReader(tables);
@@ -520,9 +541,9 @@ test('hidden folders stay hidden until enabled, and the setting persists', async
   fireEvent.click(checkbox);
   await waitForRow(first.container, '.config');
   assert.equal(checkbox.checked, true);
-  const stored = JSON.parse(dom.window.localStorage.getItem('dsh.fileSystemExplorer.settings.v1'));
-  assert.equal(stored.showHidden, true);
-  assert.equal(stored.rootPath, '');
+  assert.deepEqual(fake.state.configForm.writes, [{ op: 'set', field: 'showHidden', value: true }],
+    'the hidden-folder switch is saved through the Host settings form');
+  assert.equal(fake.state.configForm.getSnapshot().value.showHidden, true);
   first.unmount();
 
   const second = renderExplorer(fake);
@@ -582,8 +603,9 @@ test('the starting folder can be configured, applied, and restored on reload', a
   assert.equal(root.getAttribute('title'), `${HOME}/Projects`);
   assert.equal(screen.getByRole('button', { name: 'Start folder' }).disabled, true);
   assert.equal(screen.queryByRole('checkbox', { name: 'Show hidden folders' }), null, 'applying closes the panel');
-  const stored = JSON.parse(dom.window.localStorage.getItem('dsh.fileSystemExplorer.settings.v1'));
-  assert.equal(stored.rootPath, `${HOME}/Projects`);
+  await waitFor(() => assert.equal(fake.state.configForm.getSnapshot().value.rootPath, `${HOME}/Projects`));
+  assert.equal(dom.window.localStorage.getItem('dsh.fileSystemExplorer.settings.v1'), null,
+    'explorer settings are not kept only in browser local storage');
 
   fireEvent.click(screen.getByRole('button', { name: 'Parent folder' }));
   await waitForRow(first.container, 'Desktop');

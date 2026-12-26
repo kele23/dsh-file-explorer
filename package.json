@@ -1,7 +1,7 @@
 {
   "name": "@dsh-local/view-9d44fb4d-1d4a-493c-808e-1573ee5ad9c3",
-  "version": "1.4.0",
-  "description": "Replaces the Workspaces section in the DSH Web sidebar with a VS Code-like file system explorer, sessions per folder (active and archived separately, sorted by last use, pinned, paged, archivable, with running markers), workspace creation and new-session actions, project folder folding, and settings for hidden folders and the starting folder.",
+  "version": "1.5.0",
+  "description": "Replaces the Workspaces section in the DSH Web sidebar with a VS Code-like file system explorer, sessions per folder (active and archived separately, sorted by last use, pinned, paged, archivable, with running markers), workspace creation and new-session actions, project folder folding, and profile-persisted settings for hidden folders and the starting folder.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -26,6 +26,7 @@
     "test": "node --test tests/client.test.mjs tests/manifest.test.mjs"
   },
   "devDependencies": {
+    "@deepseek-ai/schemastery": "3.20.2-alpha.3",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "jsdom": "29.1.1",
@@ -60,6 +61,7 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-workspace"
       ]
