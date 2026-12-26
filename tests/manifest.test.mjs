@@ -28,6 +28,7 @@ test('manifest carries the reserved name, version, module type, and bundle patch
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session'));
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-sidebar'));
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-workspace'));
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-api-workspace-controller'));
   assert.equal(typeof manifest.description, 'string');
   assert.ok(manifest.description.length > 20);
 });
@@ -187,6 +188,8 @@ test('the README explains behavior, limits, and install', () => {
   assert.match(readme, /pinned/iu);
   assert.match(readme, /Show more/u);
   assert.match(readme, /running/iu);
+  assert.match(readme, /Add workspace/u);
+  assert.match(readme, /Expand project/u);
   assert.match(readme, /github\.com\/kele23\/dsh-file-explorer/iu);
   assert.match(readme, /directory-browsing|directory picker/iu);
   assert.match(readme, /Install/u);
