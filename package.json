@@ -1,0 +1,67 @@
+{
+  "name": "@dsh-local/view-9d44fb4d-1d4a-493c-808e-1573ee5ad9c3",
+  "version": "1.2.0",
+  "description": "Replaces the Workspaces section in the DSH Web sidebar with a VS Code-like file system explorer, sessions per folder (active and archived separately, sorted by last use, pinned, paged, with running markers), and settings for hidden folders and the starting folder.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "sidebar",
+    "file-explorer",
+    "sessions"
+  ],
+  "author": "kele23",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kele23/dsh-file-explorer.git"
+  },
+  "homepage": "https://github.com/kele23/dsh-file-explorer#readme",
+  "bugs": {
+    "url": "https://github.com/kele23/dsh-file-explorer/issues"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/client.test.mjs tests/manifest.test.mjs"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "jsdom": "29.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
+}
