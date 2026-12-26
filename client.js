@@ -24,6 +24,8 @@ window.__ModuleLoader__.load({
     const SESSION_KEY_PREFIX = 'dsh-fs-session:';
     /** Prefix for each folder's archived-session group row. */
     const ARCHIVED_KEY_PREFIX = 'dsh-fs-archived:';
+    /** Prefix for each project folder's expand-subfolders row. */
+    const PROJECT_KEY_PREFIX = 'dsh-fs-project:';
     /** Browser-local key for the explorer settings. */
     const SETTINGS_KEY = 'dsh.fileSystemExplorer.settings.v1';
     /** Browser-local key for the pinned session ids. */
@@ -32,7 +34,7 @@ window.__ModuleLoader__.load({
     const SESSION_PAGE_SIZE = 5;
     const DEFAULT_SETTINGS = { showHidden: false, rootPath: '' };
     const EMPTY_SESSIONS = { ids: [], byId: {} };
-    const EMPTY_WORKSPACES = { archivedSessionIds: [] };
+    const EMPTY_WORKSPACES = { items: [], archivedSessionIds: [] };
     const EMPTY_SESSION_GROUP = { active: [], archived: [] };
 
     /*
@@ -78,6 +80,14 @@ window.__ModuleLoader__.load({
       unpinSession: 'Unpin session',
       showMore: 'Show more',
       showMoreLabel: 'Show {n} more sessions',
+      workspace: 'Workspace',
+      newSession: 'New session',
+      newSessionIn: 'New session in {name}',
+      addWorkspace: 'Add workspace',
+      addWorkspaceFor: 'Add {name} as a workspace',
+      workspaceCreateFailed: 'Could not add {name} as a workspace.',
+      dismiss: 'Dismiss',
+      expandProject: 'Expand project ({n})',
     };
 
     const it = {
@@ -118,6 +128,14 @@ window.__ModuleLoader__.load({
       unpinSession: 'Rimuovi dalle fissate',
       showMore: 'Mostra altre',
       showMoreLabel: 'Mostra altre {n} sessioni',
+      workspace: 'Workspace',
+      newSession: 'Nuova sessione',
+      newSessionIn: 'Nuova sessione in {name}',
+      addWorkspace: 'Aggiungi workspace',
+      addWorkspaceFor: 'Aggiungi {name} come workspace',
+      workspaceCreateFailed: 'Impossibile aggiungere {name} come workspace.',
+      dismiss: 'Chiudi',
+      expandProject: 'Espandi progetto ({n})',
     };
 
     const dictionaries = {
@@ -310,6 +328,58 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-primary);
 }
 
+.dsh-fs-workspaceRow .dsh-fs-folderIcon {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.dsh-fs-workspaceRow .dsh-fs-name {
+  font-weight: 500;
+}
+
+.dsh-fs-workspaceBadge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-brand-primary);
+}
+
+.dsh-fs-folderAction {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.dsh-fs-folderAction:hover:not(:disabled) {
+  opacity: 1;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-fs-folderAction:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dsh-fs-folderAction:focus-visible,
+.dsh-fs-noticeClose:focus-visible,
+.dsh-fs-projectToggle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
 .dsh-fs-name {
   flex: 1 1 auto;
   min-width: 0;
@@ -455,6 +525,54 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
   line-height: 16px;
+}
+
+.dsh-fs-notice {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 4px 6px;
+  padding: 6px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-fs-noticeText {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dsh-fs-noticeClose {
+  flex: none;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-fs-projectToggle {
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.dsh-fs-projectToggle:hover {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
 }
 
 .dsh-fs-settings {
@@ -946,7 +1064,17 @@ window.__ModuleLoader__.load({
       return { visible, remaining: sessions.length - visible.length };
     }
 
-    function visibleRowsOf(model, sessionGroups, showHidden, openArchived, pinnedIds, sessionLimits) {
+    /** Whether a loaded folder listing contains a `.git` entry. */
+    function isGitProject(model, key) {
+      const level = model.levels[key];
+      if (level === undefined || !Array.isArray(level.children)) return false;
+      return level.children.some(childKey => {
+        const child = model.nodes[childKey];
+        return child !== undefined && typeof child.name === 'string' && child.name.toLowerCase() === '.git';
+      });
+    }
+
+    function visibleRowsOf(model, sessionGroups, showHidden, openArchived, pinnedIds, sessionLimits, openProjects) {
       const rows = [];
       const visit = (key, parentKey, depth) => {
         const node = model.nodes[key];
@@ -960,7 +1088,10 @@ window.__ModuleLoader__.load({
           const child = model.nodes[childKey];
           return child !== undefined && (showHidden || child.hidden !== true);
         });
-        for (const child of children) visit(child, key, depth + 1);
+        const projectOpen = openProjects !== null && typeof openProjects === 'object' && openProjects[key] === true;
+        if (!isGitProject(model, key) || projectOpen) {
+          for (const child of children) visit(child, key, depth + 1);
+        }
         const group = sessionGroups.get(normalizePath(node.path)) ?? EMPTY_SESSION_GROUP;
         const activeView = activeSessionsViewOf(group.active, pinnedIds, sessionLimitOf(sessionLimits, key));
         for (const session of activeView.pinned) {
@@ -1020,6 +1151,33 @@ window.__ModuleLoader__.load({
       }, h('path', {
         d: 'M9.75 2.25 13.75 6.25 12.35 7.65 10.6 6.9 7.9 9.6 8.1 11.4 6.9 12.6 3.4 9.1 4.6 7.9 6.4 8.1 9.1 5.4 8.35 3.65zM6.6 11.4 3.5 14.5',
         fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',
+      }));
+    }
+
+    function PlusIcon() {
+      return h('svg', {
+        width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: 'false',
+      }, h('path', {
+        d: 'M8 3.25v9.5M3.25 8h9.5', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.5, strokeLinecap: 'round',
+      }));
+    }
+
+    function WorkspaceIcon() {
+      return h('svg', {
+        width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: 'false',
+      }, h('path', {
+        d: 'M2.25 5.25h11.5v7.5H2.25zM5.5 5.25V3.5h5v1.75M2.25 8.25h11.5',
+        fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round',
+      }));
+    }
+
+    function AddWorkspaceIcon() {
+      return h('svg', {
+        width: 15, height: 15, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: 'false',
+      }, h('path', {
+        d: 'M2.25 4.5c0-.4.33-.75.75-.75h3.1c.25 0 .5.12.67.32l1.15 1.43h5.58c.42 0 .75.33.75.75v6.25c0 .42-.33.75-.75.75H3c-.42 0-.75-.33-.75-.75zM8 7.75v3.5M6.25 9.5h3.5',
+        fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round', strokeLinecap: 'round',
       }));
     }
 
@@ -1105,6 +1263,8 @@ window.__ModuleLoader__.load({
       }, [props.t]);
       const listDirectory = typeof props.listDirectory === 'function' ? props.listDirectory : null;
       const openSession = typeof props.openSession === 'function' ? props.openSession : null;
+      const createWorkspace = typeof props.createWorkspace === 'function' ? props.createWorkspace : null;
+      const startSessionInWorkspace = typeof props.startSession === 'function' ? props.startSession : null;
       const wide = props.wide !== false;
 
       const useSessionsHook = typeof props.useSessions === 'function'
@@ -1115,6 +1275,22 @@ window.__ModuleLoader__.load({
         : (selector) => selector(EMPTY_WORKSPACES);
       const sessionState = useSessionsHook(state => state) ?? EMPTY_SESSIONS;
       const workspaceState = useWorkspacesHook(state => state) ?? EMPTY_WORKSPACES;
+
+      const workspaceReady = workspaceState.phase === undefined || workspaceState.phase === 'ready';
+
+      /** Registered Workspaces by normalized main folder path. */
+      const workspacesByPath = useMemo(() => {
+        const map = new Map();
+        const items = Array.isArray(workspaceState.items) ? workspaceState.items : [];
+        for (const item of items) {
+          if (item === null || item === undefined || typeof item !== 'object') continue;
+          if (typeof item.workspaceId !== 'string' || typeof item.path !== 'string') continue;
+          const key = normalizePath(item.path);
+          if (key === '' || map.has(key)) continue;
+          map.set(key, item);
+        }
+        return map;
+      }, [workspaceState]);
 
       /**
        * Sessions grouped under the normalized folder they were started in,
@@ -1185,6 +1361,9 @@ window.__ModuleLoader__.load({
       const [pinnedIds, setPinnedIds] = useState(readPinned);
       const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
       const [sessionLimits, setSessionLimits] = useState({});
+      const [openProjects, setOpenProjects] = useState({});
+      const [workspaceBusy, setWorkspaceBusy] = useState({});
+      const [workspaceError, setWorkspaceError] = useState(null);
       const [now, setNow] = useState(() => Date.now());
       const initialRootPath = settings.rootPath.trim() === '' ? undefined : settings.rootPath.trim();
       const [model, setModel] = useState(() => emptyModel('loading'));
@@ -1258,6 +1437,7 @@ window.__ModuleLoader__.load({
         abortAll();
         setOpenArchived({});
         setSessionLimits({});
+        setOpenProjects({});
         setRootRequest(previous => ({ path, seq: previous.seq + 1 }));
       }, [abortAll]);
       const retryInitial = useCallback(() => {
@@ -1329,6 +1509,18 @@ window.__ModuleLoader__.load({
           delete next[archivedKey];
           return next;
         });
+        setOpenProjects((state) => {
+          let changed = false;
+          const next = {};
+          for (const projectKey of Object.keys(state)) {
+            if (isUnder(projectKey, key)) {
+              changed = true;
+              continue;
+            }
+            next[projectKey] = state[projectKey];
+          }
+          return changed ? next : state;
+        });
         setModel((state) => {
           if (state.expanded[key] !== true) return state;
           return {
@@ -1386,8 +1578,8 @@ window.__ModuleLoader__.load({
       }, [model.parentPath, navigateTo]);
 
       const visibleRows = useMemo(
-        () => visibleRowsOf(model, sessionsByPath, settings.showHidden, openArchived, pinnedSet, sessionLimits),
-        [model, sessionsByPath, settings.showHidden, openArchived, pinnedSet, sessionLimits],
+        () => visibleRowsOf(model, sessionsByPath, settings.showHidden, openArchived, pinnedSet, sessionLimits, openProjects),
+        [model, sessionsByPath, settings.showHidden, openArchived, pinnedSet, sessionLimits, openProjects],
       );
       const activeKey = useMemo(() => {
         if (focusedKey !== null && visibleRows.some(row => row.key === focusedKey)) return focusedKey;
@@ -1466,6 +1658,28 @@ window.__ModuleLoader__.load({
           ...state,
           [limitKey]: sessionLimitOf(state, limitKey) + SESSION_PAGE_SIZE,
         }));
+      };
+
+      const openProject = (key) => {
+        setOpenProjects((state) => ({ ...state, [key]: true }));
+      };
+
+      const addWorkspaceFor = async (folderKey, path, name) => {
+        if (typeof createWorkspace !== 'function') return;
+        setWorkspaceBusy((state) => ({ ...state, [folderKey]: true }));
+        setWorkspaceError(null);
+        try {
+          await createWorkspace(path);
+        } catch (error) {
+          setWorkspaceError({ folderKey, name, message: errorMessageOf(error) });
+        } finally {
+          setWorkspaceBusy((state) => {
+            if (state[folderKey] !== true) return state;
+            const next = { ...state };
+            delete next[folderKey];
+            return next;
+          });
+        }
       };
 
       const handleRowKeyDown = (event, key) => {
@@ -1692,6 +1906,30 @@ window.__ModuleLoader__.load({
         );
       };
 
+      const renderProjectToggle = (key, count, depth) => {
+        const label = t('expandProject').replace('{n}', String(count));
+        return h('li', {
+          key: PROJECT_KEY_PREFIX + key,
+          role: 'none',
+          className: 'dsh-fs-noteItem',
+        },
+          h('div', {
+            className: 'dsh-fs-note',
+            style: { paddingLeft: 8 + (depth - 1) * 12 + 43 },
+            onClick: stopNoteClick,
+          },
+            h('button', {
+              type: 'button',
+              className: 'dsh-fs-projectToggle',
+              onClick: (event) => {
+                event.stopPropagation();
+                openProject(key);
+              },
+            }, label),
+          ),
+        );
+      };
+
       const renderNode = (key, depth) => {
         const node = model.nodes[key];
         if (node === undefined) return null;
@@ -1702,6 +1940,10 @@ window.__ModuleLoader__.load({
           const child = model.nodes[childKey];
           return child !== undefined && (settings.showHidden || child.hidden !== true);
         });
+        const project = isGitProject(model, key);
+        const projectOpen = openProjects[key] === true;
+        const showChildren = !project || projectOpen;
+        const childrenToRender = showChildren ? children : [];
         const sessionGroup = expanded
           ? (sessionsByPath.get(normalizePath(node.path)) ?? EMPTY_SESSION_GROUP)
           : EMPTY_SESSION_GROUP;
@@ -1718,6 +1960,8 @@ window.__ModuleLoader__.load({
         const childIndent = 8 + depth * 12;
         const nodeKey = normalizePath(node.path);
         const hasRunning = runningFolderPaths.has(nodeKey);
+        const workspace = workspaceReady ? workspacesByPath.get(nodeKey) : undefined;
+        const workspaceIsBusy = workspaceBusy[nodeKey] === true;
         const activeView = activeSessionsViewOf(activeSessions, pinnedSet, sessionLimitOf(sessionLimits, key));
         const archivedView = archivedSessionsViewOf(archivedSessions, sessionLimitOf(sessionLimits, archivedKey));
         const notes = [];
@@ -1759,8 +2003,9 @@ window.__ModuleLoader__.load({
           ));
         }
         const row = h('div', {
-          className: 'dsh-fs-row',
+          className: 'dsh-fs-row' + (workspace !== undefined ? ' dsh-fs-workspaceRow' : ''),
           'data-has-running': hasRunning ? 'true' : undefined,
+          'data-workspace': workspace !== undefined ? 'true' : undefined,
           style: { paddingLeft: 8 + (depth - 1) * 12 },
         },
           h('span', { className: 'dsh-fs-chevron', 'data-open': expanded ? 'true' : 'false' }, h(ChevronIcon)),
@@ -1773,6 +2018,44 @@ window.__ModuleLoader__.load({
               'aria-label': t('runningInFolder'),
               title: t('runningInFolder'),
             })
+            : null,
+          workspace !== undefined
+            ? h('span', {
+              className: 'dsh-fs-workspaceBadge',
+              role: 'img',
+              'aria-label': t('workspace'),
+              title: t('workspace'),
+            }, h(WorkspaceIcon))
+            : null,
+          workspaceReady
+            ? workspace !== undefined
+              ? h('button', {
+                type: 'button',
+                className: 'dsh-fs-folderAction',
+                'aria-label': t('newSessionIn').replace('{name}', node.name),
+                title: t('newSession'),
+                onClick: (event) => {
+                  event.stopPropagation();
+                  if (typeof startSessionInWorkspace === 'function') {
+                    startSessionInWorkspace(workspace.workspaceId);
+                  }
+                },
+              }, h(PlusIcon))
+              : h('button', {
+                type: 'button',
+                className: 'dsh-fs-folderAction',
+                'data-busy': workspaceIsBusy ? 'true' : undefined,
+                'aria-label': t('addWorkspaceFor').replace('{name}', node.name),
+                'aria-busy': workspaceIsBusy ? true : undefined,
+                title: t('addWorkspace'),
+                disabled: workspaceIsBusy || typeof createWorkspace !== 'function',
+                onClick: (event) => {
+                  event.stopPropagation();
+                  void addWorkspaceFor(nodeKey, node.path, node.name);
+                },
+              }, workspaceIsBusy
+                ? h('span', { className: 'dsh-fs-spinner', 'aria-hidden': true })
+                : h(AddWorkspaceIcon))
             : null,
         );
         const sessionRows = [];
@@ -1793,6 +2076,9 @@ window.__ModuleLoader__.load({
         }
         const activeMore = renderMoreRow(key, activeView.remaining, depth + 1);
         if (activeMore !== null) sessionRows.push(activeMore);
+        const projectToggle = expanded && !showChildren && children.length > 0
+          ? renderProjectToggle(key, children.length, depth + 1)
+          : null;
         const archivedRow = expanded && archivedSessions.length > 0
           ? renderArchivedGroupRow(archivedKey, archivedSessions, depth + 1, archivedOpen, key, archivedView)
           : null;
@@ -1822,11 +2108,13 @@ window.__ModuleLoader__.load({
           onKeyDown: (event) => { handleRowKeyDown(event, key); },
         },
           row,
-          expanded && (children.length > 0 || sessionRows.length > 0 || notes.length > 0 || archivedRow !== null)
+          expanded && (childrenToRender.length > 0 || sessionRows.length > 0 || notes.length > 0
+            || projectToggle !== null || archivedRow !== null)
             ? h('ul', { role: 'group', className: 'dsh-fs-group' },
-              children.map(childKey => renderNode(childKey, depth + 1)),
+              childrenToRender.map(childKey => renderNode(childKey, depth + 1)),
               sessionRows,
               notes,
+              projectToggle,
               archivedRow,
             )
             : null,
@@ -1938,6 +2226,21 @@ window.__ModuleLoader__.load({
             ),
           )
           : null,
+        workspaceError !== null
+          ? h('div', { className: 'dsh-fs-notice', role: 'alert' },
+            h('span', { className: 'dsh-fs-noticeText' },
+              t('workspaceCreateFailed').replace('{name}', workspaceError.name),
+              workspaceError.message === '' ? null : ' ' + workspaceError.message,
+            ),
+            h('button', {
+              type: 'button',
+              className: 'dsh-fs-noticeClose',
+              'aria-label': t('dismiss'),
+              title: t('dismiss'),
+              onClick: () => { setWorkspaceError(null); },
+            }, '×'),
+          )
+          : null,
         h('div', {
           ref: bindScrollerRef,
           className: 'dsh-fs-list',
@@ -1955,7 +2258,9 @@ window.__ModuleLoader__.load({
       ctx.effect(() => ctx.locale.register(NS, dictionaries), 'file-system-tree: dictionaries');
       const listDirectory = (path, signal) => ctx.uiWorkspace.listDirectory(path, signal);
       const openSession = (sessionId) => ctx.uiWorkspace.openSession(sessionId);
-      const injected = { listDirectory, openSession };
+      const createWorkspace = (path) => ctx.workspaces.create({ path });
+      const startSession = (workspaceId) => ctx.uiWorkspace.startSession(workspaceId);
+      const injected = { listDirectory, openSession, createWorkspace, startSession };
       ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
         name: 'sidebar.workspaces',
         priority: -1,
@@ -1965,7 +2270,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'uiWorkspace'],
+      inject: ['slots', 'locale', 'uiWorkspace', 'workspaces'],
       apply,
     };
   },

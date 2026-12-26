@@ -127,13 +127,17 @@ export async function loadClient() {
  * Create a fake Client context that records slot and locale registrations and
  * calls the effect disposers on `dispose`, like the Cordis plugin lifetime.
  */
-export function createFakeContext({ listDirectory, openSession, activePanelId = null } = {}) {
+export function createFakeContext({
+  listDirectory, openSession, createWorkspace, startSession, activePanelId = null,
+} = {}) {
   const state = {
     localeRegistrations: [],
     slotRegistrations: [],
     effects: [],
     layoutCalls: [],
     sessionCalls: [],
+    workspaceCalls: [],
+    startSessionCalls: [],
     activePanelId,
   };
   const disposers = [];
@@ -145,6 +149,14 @@ export function createFakeContext({ listDirectory, openSession, activePanelId = 
       state.activePanelId = panelId;
     },
   };
+  const createWorkspaceHandler = typeof createWorkspace === 'function'
+    ? createWorkspace
+    : async (input) => ({
+      workspaceId: `workspace-${state.workspaceCalls.length}`,
+      path: input.path,
+      title: input.path,
+      sessionIds: [],
+    });
   const ctx = {
     effect(callback, label) {
       const result = callback();
@@ -187,11 +199,22 @@ export function createFakeContext({ listDirectory, openSession, activePanelId = 
         state.sessionCalls.push(sessionId);
         if (typeof openSession === 'function') openSession(sessionId);
       },
+      startSession(workspaceId, options) {
+        state.startSessionCalls.push(workspaceId);
+        if (typeof startSession === 'function') startSession(workspaceId, options);
+      },
+    },
+    workspaces: {
+      async create(input) {
+        state.workspaceCalls.push(input.path);
+        return await createWorkspaceHandler(input);
+      },
     },
     layout,
     get(name) {
       if (name === 'layout') return layout;
       if (name === 'uiWorkspace') return ctx.uiWorkspace;
+      if (name === 'workspaces') return ctx.workspaces;
       return undefined;
     },
   };

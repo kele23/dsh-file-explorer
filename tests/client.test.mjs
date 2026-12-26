@@ -41,7 +41,9 @@ function snapshotHook(snapshot) {
   return selector => selector(snapshot);
 }
 
-function renderExplorer(fake, { wide = true, sessions = [], archivedSessionIds = [], expandSidebar = () => {} } = {}) {
+function renderExplorer(fake, {
+  wide = true, sessions = [], archivedSessionIds = [], workspaces = [], expandSidebar = () => {},
+} = {}) {
   const sessionState = {
     ids: sessions.map(session => session.id),
     byId: Object.fromEntries(sessions.map(session => [session.id, session])),
@@ -50,7 +52,7 @@ function renderExplorer(fake, { wide = true, sessions = [], archivedSessionIds =
     wide,
     expandSidebar,
     useSessions: snapshotHook(sessionState),
-    useWorkspaces: snapshotHook({ archivedSessionIds }),
+    useWorkspaces: snapshotHook({ items: workspaces, archivedSessionIds, phase: 'ready' }),
     useSectionScroller: () => ({ bindScrollerRef: undefined }),
   });
 }
@@ -83,6 +85,7 @@ test('apply replaces the Workspaces section with a priority shadowing explorer o
   assert.ok(client.plugin.inject.includes('slots'));
   assert.ok(client.plugin.inject.includes('locale'));
   assert.ok(client.plugin.inject.includes('uiWorkspace'));
+  assert.ok(client.plugin.inject.includes('workspaces'));
   assert.equal(typeof client.plugin.apply, 'function');
 
   const fake = install(async () => { throw new Error('not used'); });
@@ -94,6 +97,8 @@ test('apply replaces the Workspaces section with a priority shadowing explorer o
   const face = registration.options.inject();
   assert.equal(typeof face.listDirectory, 'function');
   assert.equal(typeof face.openSession, 'function');
+  assert.equal(typeof face.createWorkspace, 'function');
+  assert.equal(typeof face.startSession, 'function');
 
   const locale = fake.state.localeRegistrations.find(entry => entry.ns === 'fileSystemTree');
   assert.ok(locale, 'dictionary must be registered');
@@ -106,7 +111,8 @@ test('apply replaces the Workspaces section with a priority shadowing explorer o
     'archivedHint', 'running', 'emptyHidden', 'runningInFolder', 'sessionTimeNow',
     'sessionTimeMinutes', 'sessionTimeHours', 'sessionTimeDays', 'sessionTimeWeeks',
     'sessionTimeMonths', 'sessionTimeYears', 'lastUsed', 'pinSession', 'unpinSession',
-    'showMore', 'showMoreLabel']) {
+    'showMore', 'showMoreLabel', 'workspace', 'newSession', 'newSessionIn', 'addWorkspace',
+    'addWorkspaceFor', 'workspaceCreateFailed', 'dismiss', 'expandProject']) {
     assert.ok(typeof locale.dicts.en[key] === 'string' && locale.dicts.en[key].length > 0, `missing en.${key}`);
     assert.ok(typeof locale.dicts.it[key] === 'string' && locale.dicts.it[key].length > 0, `missing it.${key}`);
   }
@@ -351,6 +357,100 @@ test('folders containing running sessions show a running badge', async () => {
   fireEvent.click(treeRow(container, 'Projects'));
   await waitForRow(container, 'alpha');
   assert.ok(within(rowElement(container, 'alpha')).getByRole('img', { name: 'Contains running sessions' }));
+  fake.dispose();
+});
+
+test('workspace folders show a workspace badge and start new sessions', async () => {
+  const reader = createFakeDirectoryReader(standardTables());
+  const fake = install(reader.listDirectory);
+  const workspaces = [
+    { workspaceId: 'w-projects', path: `${HOME}/Projects`, title: 'Projects', sessionIds: [] },
+  ];
+  const { container } = renderExplorer(fake, { workspaces });
+  await waitForRow(container, 'Projects');
+  const projects = rowElement(container, 'Projects');
+  assert.equal(projects.getAttribute('data-workspace'), 'true');
+  assert.ok(within(projects).getByRole('img', { name: 'Workspace' }));
+  const newSession = within(projects).getByRole('button', { name: 'New session in Projects' });
+  fireEvent.click(newSession);
+  assert.deepEqual(fake.state.startSessionCalls, ['w-projects']);
+  assert.equal(treeRow(container, 'Projects').getAttribute('aria-expanded'), 'false',
+    'starting a session from the folder action does not toggle the folder');
+  const desktop = rowElement(container, 'Desktop');
+  assert.equal(desktop.getAttribute('data-workspace'), null);
+  assert.equal(within(desktop).queryByRole('img', { name: 'Workspace' }), null);
+  assert.equal(within(desktop).queryByRole('button', { name: 'New session in Desktop' }), null);
+  assert.ok(within(desktop).getByRole('button', { name: 'Add Desktop as a workspace' }));
+  fake.dispose();
+});
+
+test('non-workspace folders can be registered as workspaces', async () => {
+  const reader = createFakeDirectoryReader(standardTables());
+  const fake = install(reader.listDirectory);
+  const { container } = renderExplorer(fake);
+  await waitForRow(container, 'Desktop');
+  const addButton = within(rowElement(container, 'Desktop')).getByRole('button', { name: 'Add Desktop as a workspace' });
+  fireEvent.click(addButton);
+  await waitFor(() => assert.deepEqual(fake.state.workspaceCalls, [`${HOME}/Desktop`]));
+  assert.equal(screen.queryByRole('alert'), null, 'a successful registration shows no error');
+  const after = within(rowElement(container, 'Desktop')).getByRole('button', { name: 'Add Desktop as a workspace' });
+  assert.equal(after.disabled, false, 'the button is usable again after the request');
+  assert.equal(treeRow(container, 'Desktop').getAttribute('aria-expanded'), 'false',
+    'registering the folder does not toggle it');
+  fake.dispose();
+});
+
+test('a failed workspace registration shows a dismissible error notice', async () => {
+  const gate = deferred();
+  const reader = createFakeDirectoryReader(standardTables());
+  const fake = install(reader.listDirectory, { createWorkspace: () => gate.promise });
+  const { container } = renderExplorer(fake);
+  await waitForRow(container, 'Desktop');
+  const addButton = within(rowElement(container, 'Desktop')).getByRole('button', { name: 'Add Desktop as a workspace' });
+  fireEvent.click(addButton);
+  assert.deepEqual(fake.state.workspaceCalls, [`${HOME}/Desktop`]);
+  await waitFor(() => {
+    const busy = within(rowElement(container, 'Desktop')).getByRole('button', { name: 'Add Desktop as a workspace' });
+    assert.equal(busy.disabled, true);
+    assert.ok(busy.querySelector('.dsh-fs-spinner'));
+  });
+  gate.reject(new Error('permission denied'));
+  await waitFor(() => assert.match(screen.getByRole('alert').textContent, /Could not add Desktop as a workspace\./u));
+  assert.match(screen.getByRole('alert').textContent, /permission denied/u);
+  const after = within(rowElement(container, 'Desktop')).getByRole('button', { name: 'Add Desktop as a workspace' });
+  assert.equal(after.disabled, false, 'the button recovers after a failure');
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  assert.equal(screen.queryByRole('alert'), null);
+  fake.dispose();
+});
+
+test('git project folders hide subfolders behind an expand-project control and reset when collapsed', async () => {
+  const tables = standardTables({ homeChildren: ['Desktop', 'Project'] });
+  tables[`${HOME}/Project`] = listing(`${HOME}/Project`, HOME,
+    ['/', '/home', HOME, `${HOME}/Project`], [folder(`${HOME}/Project`, '.git', true), 'src']);
+  tables[`${HOME}/Project/src`] = listing(`${HOME}/Project/src`, HOME,
+    ['/', '/home', HOME, `${HOME}/Project`, `${HOME}/Project/src`], ['lib']);
+  const reader = createFakeDirectoryReader(tables);
+  const fake = install(reader.listDirectory);
+  const sessions = [session('s1', `${HOME}/Project`, 'Project session', { updatedAt: Date.now() })];
+  const { container } = renderExplorer(fake, { sessions });
+  await waitForRow(container, 'Project');
+  fireEvent.click(treeRow(container, 'Project'));
+  await waitForRow(container, 'Project session');
+  assert.equal(screen.queryByText('src'), null, 'project subfolders stay hidden by default');
+  assert.equal(screen.queryByText('.git'), null);
+  const toggle = screen.getByRole('button', { name: 'Expand project (1)' });
+  fireEvent.click(toggle);
+  await waitForRow(container, 'src');
+  assert.equal(screen.queryByRole('button', { name: /Expand project/u }), null);
+  assert.ok(within(treeRow(container, 'Project')).getByText('Project session'));
+
+  fireEvent.click(treeRow(container, 'Project'));
+  await waitFor(() => assert.equal(treeRow(container, 'Project').getAttribute('aria-expanded'), 'false'));
+  fireEvent.click(treeRow(container, 'Project'));
+  await waitForRow(container, 'Project session');
+  assert.equal(screen.queryByText('src'), null, 'reopening the project hides its subfolders again');
+  assert.ok(screen.getByRole('button', { name: 'Expand project (1)' }));
   fake.dispose();
 });
 
